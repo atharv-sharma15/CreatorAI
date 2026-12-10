@@ -1,4 +1,8 @@
 import type {
+  AdminCollaborationRow,
+  AdminOverview,
+  AdminUserRow,
+  AIStatus,
   ApiErrorPayload,
   ApiFieldError,
   ApiMeta,
@@ -13,6 +17,7 @@ import type {
   FollowUpTier,
   OTPChallengeResponse,
   Payment,
+  ScanResult,
   User,
   WhatsAppStatus,
   WhatsAppTestResult,
@@ -134,7 +139,45 @@ export const api = {
 
   me: () => request<User>("/auth/me"),
 
+  updateProfile: (body: { name?: string; phone?: string | null; upi_id?: string | null }) =>
+    request<User>("/auth/me", { method: "PUT", body: JSON.stringify(body) }),
+
+  // Admin
+  adminOverview: () => request<AdminOverview>("/admin/overview"),
+
+  adminListUsers: (params?: { search?: string; page?: number; page_size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set("search", params.search);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.page_size) qs.set("page_size", String(params.page_size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<AdminUserRow[]>(`/admin/users${suffix}`) as Promise<
+      ApiSuccess<AdminUserRow[]> & { meta: ApiMeta }
+    >;
+  },
+
+  adminUpdateUser: (userId: string, body: { is_active?: boolean; is_admin?: boolean }) =>
+    request<{ id: string; name: string; email: string; is_admin: boolean; is_active: boolean }>(
+      `/admin/users/${userId}`,
+      { method: "PATCH", body: JSON.stringify(body) }
+    ),
+
+  adminListCollaborations: (params?: { status?: string; page?: number; page_size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.page_size) qs.set("page_size", String(params.page_size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<AdminCollaborationRow[]>(`/admin/collaborations${suffix}`) as Promise<
+      ApiSuccess<AdminCollaborationRow[]> & { meta: ApiMeta }
+    >;
+  },
+
+  adminScanAll: () => request<ScanResult>("/admin/scan-all", { method: "POST" }),
+
   // Integrations
+  aiStatus: () => request<AIStatus>("/integrations/ai/status"),
+
   whatsappStatus: () => request<WhatsAppStatus>("/integrations/whatsapp/status"),
 
   whatsappTestSend: (body: { to_phone: string; message: string }) =>
@@ -245,6 +288,16 @@ export const api = {
     request<FollowUp>("/followups/generate", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+
+  scanFollowUps: () =>
+    request<ScanResult>("/followups/scan", {
+      method: "POST",
+    }),
+
+  regenerateFollowUp: (id: string) =>
+    request<FollowUp>(`/followups/${id}/regenerate`, {
+      method: "POST",
     }),
 
   editFollowUp: (id: string, body: { subject?: string | null; edited_message?: string }) =>

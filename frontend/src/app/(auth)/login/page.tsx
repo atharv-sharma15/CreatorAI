@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Mail, MessageCircle, Sparkles } from "lucide-react";
+import { Mail, MessageCircle } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import {
   loginSchema,
@@ -16,6 +16,7 @@ import {
 import type { AuthPayload, OTPChallengeResponse } from "@/types/api";
 import { useAuth } from "@/components/providers";
 import { GoogleSignInSection } from "@/components/GoogleSignInSection";
+import { AuthShell } from "@/components/AuthShell";
 import { OTPVerificationStep } from "@/components/OTPVerificationStep";
 import { Button, Card, Input, Label } from "@/components/ui/primitives";
 
@@ -75,18 +76,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 p-4">
-      <div className="w-full max-w-md">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">CreatorPay AI</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Track brand deals and follow up on overdue payments effortlessly.
-          </p>
-        </div>
-
+    <AuthShell>
         <Card className="p-6">
           {otpChallenge ? (
             <OTPVerificationStep
@@ -99,7 +89,8 @@ export default function LoginPage() {
             />
           ) : (
             <>
-              <h2 className="mb-4 text-lg font-semibold text-slate-900">Sign in to your account</h2>
+              <h2 className="mb-1 text-2xl font-extrabold text-ink">Welcome back.</h2>
+              <p className="mb-5 text-sm text-slate-600">Let&apos;s see who owes you what.</p>
 
               {serverError && (
                 <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
@@ -255,7 +246,6 @@ export default function LoginPage() {
             </>
           )}
         </Card>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

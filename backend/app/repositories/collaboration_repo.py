@@ -26,7 +26,7 @@ class CollaborationRepository:
             stmt = stmt.options(
                 selectinload(Collaboration.payments),
                 selectinload(Collaboration.followups),
-            )
+            ).execution_options(populate_existing=True)
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
@@ -63,11 +63,13 @@ class CollaborationRepository:
             "created_at": Collaboration.created_at,
         }
         col = sort_map[sort_field]
-        stmt = stmt.order_by(desc(col) if sort_desc else asc(col), desc(Collaboration.created_at))
+        stmt = stmt.order_by(desc(col) if sort_desc else asc(col), desc(Collaboration.created_at)).execution_options(
+            populate_existing=True
+        )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 
-    async def list_all_active_for_scan(self) -> list[Collaboration]:
+    async def list_all_active_for_scan(self, user_id: UUID | None = None) -> list[Collaboration]:
         stmt = (
             select(Collaboration)
             .where(
@@ -79,7 +81,10 @@ class CollaborationRepository:
                 selectinload(Collaboration.payments),
                 selectinload(Collaboration.followups),
             )
+            .execution_options(populate_existing=True)
         )
+        if user_id is not None:
+            stmt = stmt.where(Collaboration.user_id == user_id)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

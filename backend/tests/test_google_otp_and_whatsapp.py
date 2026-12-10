@@ -144,11 +144,12 @@ async def test_whatsapp_meta_and_twilio_and_endpoints(client: AsyncClient, monke
     assert "graph.facebook.com" in str(captured["url"])
     assert captured["auth"] == "Bearer meta-test-token"
 
-    # Reset back to dev mock mode for API endpoint test
+    # Reset back to dev mock mode for admin API endpoint test
     monkeypatch.setenv("WHATSAPP_PROVIDER", "auto")
     monkeypatch.setenv("META_WHATSAPP_TOKEN", "")
     monkeypatch.setenv("META_WHATSAPP_PHONE_NUMBER_ID", "")
     monkeypatch.setenv("DEV_MOCK_PROVIDERS", "true")
+    monkeypatch.setenv("ADMIN_EMAILS", "waapi@gmail.com")
     get_settings.cache_clear()
 
     reg = await client.post(

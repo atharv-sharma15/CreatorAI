@@ -5,7 +5,6 @@ from app.api.v1.deps import get_client_ip, get_current_user
 from app.core.config import get_settings
 from app.core.rate_limit import enforce_rate_limit
 from app.db.session import get_db
-from app.integrations.email_client import EmailClient
 from app.models.user import User
 from app.schemas.auth import (
     GoogleAuthRequest,
@@ -13,6 +12,7 @@ from app.schemas.auth import (
     OTPRequest,
     OTPResendRequest,
     OTPVerifyRequest,
+    ProfileUpdateRequest,
     RegisterRequest,
 )
 from app.schemas.common import success_response
@@ -30,7 +30,6 @@ async def auth_providers() -> dict:
             "google_enabled": bool(settings.GOOGLE_CLIENT_ID),
             "google_client_id": settings.GOOGLE_CLIENT_ID or None,
             "otp_required_on_google": settings.OTP_REQUIRED_ON_GOOGLE_LOGIN,
-            "email_live_configured": EmailClient.is_live_configured(),
             "dev_mock_enabled": bool(settings.ENVIRONMENT == "development" and settings.DEV_MOCK_PROVIDERS),
         },
     )
@@ -111,3 +110,13 @@ async def verify_otp(
 async def me(current_user: User = Depends(get_current_user)) -> dict:
     data = AuthService.serialize_me(current_user)
     return success_response("User fetched successfully.", data)
+
+
+@router.put("/me", status_code=status.HTTP_200_OK)
+async def update_me(
+    payload: ProfileUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    data = await AuthService(db).update_profile(current_user, payload)
+    return success_response("Profile updated successfully.", data)

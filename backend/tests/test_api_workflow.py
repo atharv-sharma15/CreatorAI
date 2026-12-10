@@ -135,6 +135,22 @@ async def test_full_creatorpay_workflow(client: AsyncClient):
     assert edit.status_code == 200
     assert edit.json()["data"]["edited_message"] == "Hi Rahul, quick follow-up on 50,000."
 
+    # Regenerate draft clears edited_message and refreshes generated_message
+    regen = await client.post(f"/api/v1/followups/{followup_id}/regenerate", headers=headers)
+    assert regen.status_code == 200
+    assert regen.json()["data"]["edited_message"] is None
+    assert regen.json()["data"]["status"] == "DRAFT"
+
+    # Run user-scoped AI scan -> creates WHATSAPP draft for Boat (EMAIL already live)
+    scan = await client.post("/api/v1/followups/scan", headers=headers)
+    assert scan.status_code == 200
+    assert scan.json()["data"]["drafts_created"] == 1
+
+    # Regular creators cannot access admin-only integration status
+    ai_status = await client.get("/api/v1/integrations/ai/status", headers=headers)
+    assert ai_status.status_code == 403
+    assert ai_status.json()["error_code"] == "FORBIDDEN"
+
     # Channel mismatch check
     wrong_chan = await client.post(f"/api/v1/followups/{followup_id}/send-whatsapp", headers=headers)
     assert wrong_chan.status_code == 422

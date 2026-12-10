@@ -144,6 +144,7 @@ class FollowUpService:
             "tier": tier,
             "channel": payload.channel,
             "creator_name": user.name,
+            "creator_upi_id": user.upi_id,
             "brand_name": collab.brand_name,
             "agency_name": collab.agency_name,
             "contact_person": collab.contact_person,
@@ -244,6 +245,68 @@ class FollowUpService:
 
         await self.db.commit()
         return self.serialize(followup)
+
+    async def regenerate(self, user: User, followup_id: UUID) -> dict[str, Any]:
+        followup = await self._get_owned_followup(user.id, followup_id)
+        if followup.status == "SENT":
+            raise AppError("FOLLOWUP_ALREADY_SENT", "Follow-up has already been sent.", status_code=409)
+        if followup.status == "DISCARDED":
+            raise AppError("INVALID_STATUS_TRANSITION", "Cannot regenerate a discarded follow-up.", status_code=422)
+
+        collab = await self.collab_repo.get_by_id(followup.collaboration_id, include_relations=True)
+        if collab is None:
+            raise AppError("COLLAB_NOT_FOUND", "Collaboration not found.", status_code=404)
+
+        paid_total = calculate_paid_total(collab.payments)
+        balance = calculate_balance(collab.amount, paid_total)
+        status = calculate_status(
+            is_cancelled=(collab.status == "CANCELLED"),
+            amount=collab.amount,
+            paid_total=paid_total,
+            due_date=collab.due_date,
+        )
+        if status == "PAID":
+            raise AppError("COLLAB_ALREADY_PAID", "Cannot regenerate follow-up for a paid collaboration.", status_code=409)
+        if status == "CANCELLED":
+            raise AppError("COLLAB_CANCELLED", "Cannot regenerate follow-up for a cancelled collaboration.", status_code=409)
+
+        overdue_days = calculate_overdue_days(status, collab.due_date)
+        context = {
+            "tier": followup.tier,
+            "channel": followup.channel,
+            "creator_name": user.name,
+            "creator_upi_id": user.upi_id,
+            "brand_name": collab.brand_name,
+            "agency_name": collab.agency_name,
+            "contact_person": collab.contact_person,
+            "amount": decimal_to_number(collab.amount),
+            "paid_amount": decimal_to_number(paid_total),
+            "balance": decimal_to_number(balance),
+            "currency": collab.currency,
+            "due_date": collab.due_date.isoformat(),
+            "overdue_days": overdue_days,
+        }
+
+        try:
+            draft = await self.agent.generate_draft(context)
+        except Exception as exc:
+            raise AppError(
+                "AI_GENERATION_FAILED",
+                "Could not regenerate follow-up draft. Please retry.",
+                status_code=502,
+            ) from exc
+
+        followup.subject = draft.subject
+        followup.generated_message = draft.message
+        followup.edited_message = None
+        followup.status = "DRAFT"
+        followup.error_message = None
+        followup.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+
+        refreshed = await self.followup_repo.get_by_id(followup.id)
+        assert refreshed is not None
+        return self.serialize(refreshed, fallback_used=draft.fallback_used)
 
     async def send_email(
         self,

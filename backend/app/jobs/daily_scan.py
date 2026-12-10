@@ -4,6 +4,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +46,7 @@ async def run_daily_scan(
     reference_date: date | None = None,
     force: bool = False,
     agent: FollowUpAgent | None = None,
+    user_id: UUID | None = None,
 ) -> ScanSummary:
     started = time.perf_counter()
     summary = ScanSummary()
@@ -66,7 +68,7 @@ async def run_daily_scan(
     try:
         collab_repo = CollaborationRepository(session)
         followup_repo = FollowUpRepository(session)
-        collaborations = await collab_repo.list_all_active_for_scan()
+        collaborations = await collab_repo.list_all_active_for_scan(user_id=user_id)
 
         for collab in collaborations:
             summary.scanned += 1
@@ -113,6 +115,7 @@ async def run_daily_scan(
                         "tier": tier,
                         "channel": channel,
                         "creator_name": creator_name,
+                        "creator_upi_id": collab.user.upi_id if collab.user else None,
                         "brand_name": collab.brand_name,
                         "agency_name": collab.agency_name,
                         "contact_person": collab.contact_person,

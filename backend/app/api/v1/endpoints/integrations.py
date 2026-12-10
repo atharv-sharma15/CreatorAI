@@ -3,14 +3,15 @@ import re
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field, field_validator
 
-from app.api.v1.deps import get_current_user
+from app.api.v1.deps import require_admin
 from app.core.errors import AppError
 from app.core.rate_limit import enforce_rate_limit
+from app.integrations.ai_client import AIClient
 from app.integrations.whatsapp_client import WhatsAppClient, WhatsAppSendError, build_wa_me_url
 from app.models.user import User
 from app.schemas.common import success_response
 
-router = APIRouter(prefix="/integrations", tags=["Integrations"])
+router = APIRouter(prefix="/integrations", tags=["Integrations (Admin)"])
 
 PHONE_RE = re.compile(r"^\+?\d{8,20}$")
 
@@ -36,17 +37,22 @@ class WhatsAppTestRequest(BaseModel):
         return cleaned
 
 
+@router.get("/ai/status", status_code=status.HTTP_200_OK)
+async def ai_status(_admin: User = Depends(require_admin)) -> dict:
+    return success_response("AI provider status fetched.", AIClient.get_status())
+
+
 @router.get("/whatsapp/status", status_code=status.HTTP_200_OK)
-async def whatsapp_status(_current_user: User = Depends(get_current_user)) -> dict:
+async def whatsapp_status(_admin: User = Depends(require_admin)) -> dict:
     return success_response("WhatsApp integration status fetched.", WhatsAppClient.get_status())
 
 
 @router.post("/whatsapp/test", status_code=status.HTTP_200_OK)
 async def whatsapp_test_send(
     payload: WhatsAppTestRequest,
-    current_user: User = Depends(get_current_user),
+    admin_user: User = Depends(require_admin),
 ) -> dict:
-    await enforce_rate_limit("whatsapp_test", str(current_user.id), limit=10, window_seconds=3600)
+    await enforce_rate_limit("whatsapp_test", str(admin_user.id), limit=10, window_seconds=3600)
     client = WhatsAppClient()
     try:
         result = await client.send_whatsapp_detailed(

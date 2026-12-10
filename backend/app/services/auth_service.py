@@ -16,6 +16,7 @@ from app.schemas.auth import (
     OTPRequest,
     OTPResendRequest,
     OTPVerifyRequest,
+    ProfileUpdateRequest,
     RegisterRequest,
 )
 from app.services.otp_service import OTPService
@@ -42,10 +43,23 @@ class AuthService:
             "auth_provider": user.auth_provider,
             "avatar_url": user.avatar_url,
             "email_verified": bool(user.email_verified),
+            "is_admin": bool(user.is_admin),
+            "is_active": bool(user.is_active),
+            "phone": user.phone,
+            "upi_id": user.upi_id,
         }
         if include_created_at:
             payload["created_at"] = user.created_at.isoformat().replace("+00:00", "Z")
         return payload
+
+    @staticmethod
+    def _ensure_active(user: User) -> None:
+        if not user.is_active:
+            raise AppError(
+                "ACCOUNT_DISABLED",
+                "Your account has been disabled. Contact support for help.",
+                status_code=403,
+            )
 
     def _issue_session(self, user: User) -> dict[str, Any]:
         token, expires_in = create_access_token(user.id, user.email)
@@ -65,6 +79,7 @@ class AuthService:
                 status_code=409,
             )
 
+        is_admin = payload.email.lower() in get_settings().admin_email_set
         password_hash = hash_password(payload.password)
         user = await self.user_repo.create(
             name=payload.name,
@@ -72,6 +87,7 @@ class AuthService:
             password_hash=password_hash,
             auth_provider="local",
             email_verified=False,
+            is_admin=is_admin,
         )
         await self.db.commit()
 
@@ -91,6 +107,13 @@ class AuthService:
                 message="Invalid email or password.",
                 status_code=401,
             )
+
+        self._ensure_active(user)
+
+        if not user.is_admin and user.email.lower() in get_settings().admin_email_set:
+            user.is_admin = True
+            user.updated_at = datetime.now(timezone.utc)
+            await self.db.commit()
 
         token, expires_in = create_access_token(user.id, user.email)
         return {
@@ -130,6 +153,7 @@ class AuthService:
         if user is None:
             user = await self.user_repo.get_by_email(g_info.email)
 
+        should_be_admin = g_info.email.lower() in settings.admin_email_set
         if user is None:
             user = await self.user_repo.create(
                 name=g_info.name,
@@ -139,10 +163,14 @@ class AuthService:
                 google_sub=g_info.sub,
                 avatar_url=g_info.avatar_url,
                 email_verified=not settings.OTP_REQUIRED_ON_GOOGLE_LOGIN,
+                is_admin=should_be_admin,
             )
         else:
+            self._ensure_active(user)
             user.google_sub = user.google_sub or g_info.sub
             user.avatar_url = g_info.avatar_url or user.avatar_url
+            if should_be_admin and not user.is_admin:
+                user.is_admin = True
             if user.auth_provider == "local" and user.password_hash is None:
                 user.auth_provider = "google"
             user.updated_at = datetime.now(timezone.utc)
@@ -177,8 +205,11 @@ class AuthService:
                 password_hash=None,
                 auth_provider="otp",
                 email_verified=False,
+                is_admin=(payload.email.lower() in get_settings().admin_email_set),
             )
             await self.db.commit()
+        else:
+            self._ensure_active(user)
 
         return await self.otp_service.create_challenge(
             user_id=str(user.id),
@@ -198,12 +229,29 @@ class AuthService:
         if user is None:
             raise AppError("USER_NOT_FOUND", "User does not exist.", status_code=404)
 
+        self._ensure_active(user)
+
+        changed = False
         if not user.email_verified:
             user.email_verified = True
+            changed = True
+        if not user.is_admin and user.email.lower() in get_settings().admin_email_set:
+            user.is_admin = True
+            changed = True
+        if changed:
             user.updated_at = datetime.now(timezone.utc)
             await self.db.commit()
 
         return self._issue_session(user)
+
+    async def update_profile(self, user: User, payload: ProfileUpdateRequest) -> dict[str, Any]:
+        updates = payload.model_dump(exclude_unset=True)
+        for field_name, value in updates.items():
+            setattr(user, field_name, value)
+        user.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(user)
+        return self._serialize_user(user, include_created_at=True)
 
     @staticmethod
     def serialize_me(user: User) -> dict[str, Any]:

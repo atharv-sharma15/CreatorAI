@@ -9,6 +9,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   setSession: (token: string, user: User) => void;
+  updateUser: (user: User) => void;
   logout: () => void;
 }
 
@@ -60,6 +61,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     queryClient.clear();
   };
 
+  const updateUser = (nextUser: User) => {
+    setUser(nextUser);
+  };
+
   const logout = () => {
     setStoredToken(null);
     setUser(null);
@@ -68,7 +73,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthContext.Provider value={{ user, loading, setSession, logout }}>
+      <AuthContext.Provider value={{ user, loading, setSession, updateUser, logout }}>
         {children}
       </AuthContext.Provider>
     </QueryClientProvider>

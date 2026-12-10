@@ -36,6 +36,10 @@ export interface User {
   auth_provider?: string;
   avatar_url?: string | null;
   email_verified?: boolean;
+  is_admin?: boolean;
+  is_active?: boolean;
+  phone?: string | null;
+  upi_id?: string | null;
   created_at?: string;
 }
 
@@ -86,6 +90,85 @@ export interface WhatsAppTestResult {
   delivery_mode: "META" | "TWILIO" | "MOCK";
   to_phone: string;
   wa_me_url: string;
+}
+
+export interface AIStatus {
+  active_provider: "anthropic" | "openai" | "gemini" | "template_fallback";
+  live_enabled: boolean;
+  active_model: string | null;
+  anthropic_configured: boolean;
+  openai_configured: boolean;
+  gemini_configured: boolean;
+}
+
+export interface ScanResult {
+  scanned: number;
+  updated: number;
+  drafts_created: number;
+  errors: number;
+  duration_seconds: number;
+}
+
+export interface AdminOverview {
+  metrics: {
+    total_users: number;
+    active_users: number;
+    admin_users: number;
+    total_deals: number;
+    overdue_deals: number;
+    paid_deals: number;
+    total_revenue: number;
+    paid_amount: number;
+    pending_amount: number;
+    overdue_amount: number;
+    followups_draft: number;
+    followups_sent: number;
+    followups_failed: number;
+  };
+  system: {
+    environment: string;
+    ai: AIStatus;
+    whatsapp: WhatsAppStatus;
+    email: {
+      active_provider: string;
+      live_enabled: boolean;
+    };
+    google_auth: {
+      enabled: boolean;
+      otp_required: boolean;
+    };
+  };
+}
+
+export interface AdminUserRow {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  upi_id: string | null;
+  auth_provider: string;
+  email_verified: boolean;
+  is_admin: boolean;
+  is_active: boolean;
+  deal_count: number;
+  total_revenue: number;
+  paid_amount: number;
+  created_at: string;
+}
+
+export interface AdminCollaborationRow {
+  id: string;
+  brand_name: string;
+  agency_name: string | null;
+  creator_name: string;
+  creator_email: string | null;
+  amount: number;
+  paid_amount: number;
+  balance: number;
+  due_date: string;
+  status: CollaborationStatus;
+  overdue_days: number;
+  created_at: string;
 }
 
 export interface DashboardSummary {

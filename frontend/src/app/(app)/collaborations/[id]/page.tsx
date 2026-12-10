@@ -23,6 +23,7 @@ export default function CollaborationDetailPage() {
 
   const [editOpen, setEditOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [draftFeedback, setDraftFeedback] = useState<{ type: "error" | "info"; text: string } | null>(null);
 
   const detailQuery = useQuery({
     queryKey: ["collaboration", id],
@@ -74,9 +75,21 @@ export default function CollaborationDetailPage() {
     mutationFn: (channel: FollowUpChannel) => api.generateFollowUp({ collaboration_id: id, channel }),
     onSuccess: () => {
       setActionError(null);
+      setDraftFeedback({
+        type: "info",
+        text: "Draft ready below. Review, tweak if you want, and hit Approve & Send.",
+      });
       invalidateAll();
     },
-    onError: (err) => setActionError(err instanceof ApiError ? err.message : "Failed to generate draft."),
+    onError: (err) => {
+      const msg =
+        err instanceof ApiError && err.errorCode === "DUPLICATE_FOLLOWUP"
+          ? `${err.message} Scroll down to review, edit, regenerate, or discard the existing draft.`
+          : err instanceof ApiError
+          ? err.message
+          : "Failed to generate draft.";
+      setDraftFeedback({ type: "error", text: msg });
+    },
   });
 
   const toggleCancelMutation = useMutation({
@@ -335,6 +348,17 @@ export default function CollaborationDetailPage() {
                 </div>
               )}
             </div>
+            {draftFeedback && (
+              <div
+                className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+                  draftFeedback.type === "error"
+                    ? "border-amber-200 bg-amber-50 text-amber-900"
+                    : "border-indigo-200 bg-indigo-50 text-indigo-800"
+                }`}
+              >
+                {draftFeedback.text}
+              </div>
+            )}
           </Card>
 
           {deal.followups.length === 0 ? (

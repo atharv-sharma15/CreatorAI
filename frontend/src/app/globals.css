@@ -2,8 +2,39 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  background-color: #f8fafc;
-  color: #0f172a;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-color: #f4eee1;
+    background-image: radial-gradient(rgba(26, 23, 18, 0.09) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: #1a1712;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: "Bricolage Grotesque", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  ::selection {
+    background: #ff5f1f;
+    color: #fff;
+  }
+
+  input[type="date"] {
+    font-family: inherit;
+  }
+}
+
+@layer utilities {
+  .num {
+    font-family: "DM Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
 }

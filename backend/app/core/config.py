@@ -31,14 +31,19 @@ class Settings(BaseSettings):
     OTP_RESEND_COOLDOWN_SECONDS: int = 30
     OTP_REQUIRED_ON_GOOGLE_LOGIN: bool = True
 
+    # Comma-separated emails that automatically get admin panel access
+    ADMIN_EMAILS: str = ""
+
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
     APP_TIMEZONE: str = "Asia/Kolkata"
 
-    AI_PROVIDER: str = "anthropic"
+    AI_PROVIDER: str = "auto"
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-3-5-haiku-latest"
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.5-flash"
     AI_TIMEOUT_SECONDS: int = 15
 
     # Email (Resend or optional SMTP)
@@ -65,6 +70,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {email.strip().lower() for email in self.ADMIN_EMAILS.split(",") if email.strip()}
 
     @property
     def timezone(self) -> ZoneInfo:

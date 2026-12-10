@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Sparkles } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
 import type { FollowUpChannel, FollowUpStatus } from "@/types/api";
 import { FollowUpCard } from "@/components/FollowUpCard";
-import { Card } from "@/components/ui/primitives";
+import { Button, Card } from "@/components/ui/primitives";
 
 const STATUS_FILTERS: Array<{ label: string; value: FollowUpStatus | "" }> = [
   { label: "Pending Review", value: "DRAFT" },
@@ -16,8 +17,10 @@ const STATUS_FILTERS: Array<{ label: string; value: FollowUpStatus | "" }> = [
 ];
 
 export default function FollowUpsPage() {
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<FollowUpStatus | "">("DRAFT");
   const [channel, setChannel] = useState<FollowUpChannel | "">("");
+  const [scanMsg, setScanMsg] = useState<{ type: "info" | "error"; text: string } | null>(null);
 
   const query = useQuery({
     queryKey: ["followups", { status, channel }],
@@ -30,16 +33,54 @@ export default function FollowUpsPage() {
       }),
   });
 
+  const scanMutation = useMutation({
+    mutationFn: () => api.scanFollowUps(),
+    onSuccess: (res) => {
+      const s = res.data;
+      setScanMsg({
+        type: "info",
+        text: `AI scan complete: scanned ${s.scanned} deal(s), updated ${s.updated} status(es), created ${s.drafts_created} new draft(s).`,
+      });
+      queryClient.invalidateQueries({ queryKey: ["followups"] });
+      queryClient.invalidateQueries({ queryKey: ["collaborations"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => {
+      setScanMsg({
+        type: "error",
+        text: err instanceof ApiError ? err.message : "Could not run AI scan.",
+      });
+    },
+  });
+
   const items = query.data?.data || [];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Follow-up Inbox</h1>
-        <p className="text-sm text-slate-600">
-          Review, edit, and approve AI-drafted reminders before sending via Email or WhatsApp.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Follow-up Inbox</h1>
+          <p className="text-sm text-slate-600">
+            Review, edit, and approve AI-drafted reminders before sending via Email or WhatsApp.
+          </p>
+        </div>
+        <Button onClick={() => scanMutation.mutate()} disabled={scanMutation.isPending}>
+          <Sparkles className="h-4 w-4" />
+          {scanMutation.isPending ? "Scanning deals..." : "Run AI Scan Now"}
+        </Button>
       </div>
+
+      {scanMsg && (
+        <div
+          className={`rounded-lg border px-4 py-3 text-xs ${
+            scanMsg.type === "error"
+              ? "border-rose-200 bg-rose-50 text-rose-700"
+              : "border-indigo-200 bg-indigo-50 text-indigo-800"
+          }`}
+        >
+          {scanMsg.text}
+        </div>
+      )}
 
       <Card className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -77,7 +118,7 @@ export default function FollowUpsPage() {
         <div className="p-8 text-center text-sm text-slate-500">Loading follow-ups...</div>
       ) : items.length === 0 ? (
         <Card className="p-12 text-center text-sm text-slate-500">
-          No follow-ups match the selected filters.
+          No follow-ups match the selected filters. Click &ldquo;Run AI Scan Now&rdquo; to scan due and overdue deals.
         </Card>
       ) : (
         <div className="space-y-4">

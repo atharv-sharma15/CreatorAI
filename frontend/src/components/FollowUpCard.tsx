@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ExternalLink, Mail, MessageCircle, Send, Trash2 } from "lucide-react";
+import { Check, ExternalLink, Mail, MessageCircle, RefreshCw, Send, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { formatDate, generateIdempotencyKey } from "@/lib/utils";
 import type { FollowUp } from "@/types/api";
@@ -39,6 +39,11 @@ export function FollowUpCard({
   const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [sendKey] = useState(() => generateIdempotencyKey());
 
+  useEffect(() => {
+    setSubject(followup.subject || "");
+    setBody(followup.edited_message || followup.generated_message);
+  }, [followup.subject, followup.edited_message, followup.generated_message]);
+
   const isActionable = followup.status === "DRAFT" || followup.status === "FAILED";
   const currentBody = body || followup.edited_message || followup.generated_message;
   const waMeHref =
@@ -67,6 +72,23 @@ export function FollowUpCard({
     },
   });
 
+  const regenerateMutation = useMutation({
+    mutationFn: () => api.regenerateFollowUp(followup.id),
+    onSuccess: (res) => {
+      setEditing(false);
+      setSubject(res.data.subject || "");
+      setBody(res.data.edited_message || res.data.generated_message);
+      setFeedback({
+        type: "success",
+        text: "Draft refreshed. Review and edit before sending.",
+      });
+      refresh();
+    },
+    onError: (err) => {
+      setFeedback({ type: "error", text: err instanceof ApiError ? err.message : "Could not regenerate draft." });
+    },
+  });
+
   const sendMutation = useMutation({
     mutationFn: async () => {
       if (editing) {
@@ -83,15 +105,15 @@ export function FollowUpCard({
     onSuccess: (res) => {
       setEditing(false);
       if (followup.channel === "EMAIL") {
-        setFeedback({ type: "success", text: "Email sent successfully." });
+        setFeedback({ type: "success", text: "Email sent." });
       } else {
         const mode = "delivery_mode" in res.data && res.data.delivery_mode ? res.data.delivery_mode : "API";
         setFeedback({
           type: "success",
           text:
             mode === "MOCK"
-              ? `WhatsApp logged in Dev Mock mode (${res.data.provider_message_id}). Use "Open in WhatsApp" to send directly or add Meta/Twilio keys in Integrations.`
-              : `WhatsApp message sent via ${mode} (${res.data.provider_message_id}).`,
+              ? 'Marked as sent. Click "Open in WhatsApp" to send directly from WhatsApp.'
+              : "WhatsApp message sent.",
         });
       }
       refresh();
@@ -112,6 +134,12 @@ export function FollowUpCard({
       setFeedback({ type: "error", text: err instanceof ApiError ? err.message : "Could not discard draft." });
     },
   });
+
+  const busy =
+    sendMutation.isPending ||
+    discardMutation.isPending ||
+    regenerateMutation.isPending ||
+    editMutation.isPending;
 
   return (
     <Card className="p-5">
@@ -166,7 +194,7 @@ export function FollowUpCard({
             <Textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => editMutation.mutate()} disabled={editMutation.isPending}>
+            <Button size="sm" onClick={() => editMutation.mutate()} disabled={busy}>
               <Check className="h-3.5 w-3.5" />
               {editMutation.isPending ? "Saving..." : "Save Edits"}
             </Button>
@@ -198,11 +226,7 @@ export function FollowUpCard({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           <div className="flex flex-wrap gap-2">
             {isActionable && (
-              <Button
-                size="sm"
-                onClick={() => sendMutation.mutate()}
-                disabled={sendMutation.isPending || discardMutation.isPending}
-              >
+              <Button size="sm" onClick={() => sendMutation.mutate()} disabled={busy}>
                 <Send className="h-3.5 w-3.5" />
                 {sendMutation.isPending
                   ? "Sending..."
@@ -223,9 +247,20 @@ export function FollowUpCard({
               </a>
             )}
             {isActionable && !editing && (
-              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-                Edit Draft
-              </Button>
+              <>
+                <Button size="sm" variant="outline" onClick={() => setEditing(true)} disabled={busy}>
+                  Edit Draft
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => regenerateMutation.mutate()}
+                  disabled={busy}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${regenerateMutation.isPending ? "animate-spin" : ""}`} />
+                  {regenerateMutation.isPending ? "Regenerating..." : "Regenerate"}
+                </Button>
+              </>
             )}
           </div>
           {isActionable && (
@@ -234,7 +269,7 @@ export function FollowUpCard({
               variant="ghost"
               className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
               onClick={() => discardMutation.mutate()}
-              disabled={discardMutation.isPending || sendMutation.isPending}
+              disabled={busy}
             >
               <Trash2 className="h-3.5 w-3.5" />
               Discard

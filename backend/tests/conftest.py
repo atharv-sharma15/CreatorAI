@@ -13,11 +13,13 @@ os.environ["DEV_MOCK_PROVIDERS"] = "true"
 os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing during tests
 os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["OPENAI_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
 os.environ["RESEND_API_KEY"] = ""
 os.environ["SMTP_HOST"] = ""
 os.environ["GOOGLE_CLIENT_ID"] = ""
 os.environ["META_WHATSAPP_TOKEN"] = ""
 os.environ["TWILIO_ACCOUNT_SID"] = ""
+os.environ["ADMIN_EMAILS"] = ""
 
 from app.core.config import get_settings
 

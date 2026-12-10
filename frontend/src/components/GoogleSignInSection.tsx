@@ -198,7 +198,7 @@ export function GoogleSignInSection({
               className="mt-3 space-y-2.5 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3.5"
             >
               <p className="text-[11px] font-medium text-indigo-800">
-                Local Dev Google Sign-In (set <code>GOOGLE_CLIENT_ID</code> in <code>backend/.env</code> for live Google OAuth). You&apos;ll still verify a real 6-digit OTP next.
+                Enter your Google email to continue. You&apos;ll verify a 6-digit OTP next.
               </p>
               <div>
                 <Label htmlFor="dev_google_email">Google Email</Label>

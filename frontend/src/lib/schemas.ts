@@ -42,6 +42,22 @@ export const whatsappTestSchema = z.object({
   message: z.string().trim().min(1, "Message is required").max(1500),
 });
 
+export const profileSchema = z.object({
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(100),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^\+?\d{8,20}$/, "Enter 8–20 digits with country code (e.g. +919876543210)")
+    .optional()
+    .or(z.literal("")),
+  upi_id: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z0-9]{2,32}$/, "Enter a valid UPI ID (e.g. name@okaxis)")
+    .optional()
+    .or(z.literal("")),
+});
+
 export const collaborationSchema = z.object({
   brand_name: z.string().trim().min(1, "Brand name is required").max(120),
   agency_name: z.string().trim().max(120).optional().or(z.literal("")),
@@ -69,5 +85,6 @@ export type LoginFormValues = z.infer<typeof loginSchema>;
 export type OTPRequestFormValues = z.infer<typeof otpRequestSchema>;
 export type OTPVerifyFormValues = z.infer<typeof otpVerifySchema>;
 export type WhatsAppTestFormValues = z.infer<typeof whatsappTestSchema>;
+export type ProfileFormValues = z.infer<typeof profileSchema>;
 export type CollaborationFormValues = z.infer<typeof collaborationSchema>;
 export type PaymentFormValues = z.infer<typeof paymentSchema>;

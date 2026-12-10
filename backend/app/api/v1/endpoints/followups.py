@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.deps import get_current_user
 from app.core.rate_limit import enforce_rate_limit
 from app.db.session import get_db
+from app.jobs.daily_scan import run_daily_scan
 from app.models.user import User
 from app.schemas.common import success_response
 from app.schemas.followup import FollowUpGenerateRequest, FollowUpUpdateRequest
@@ -23,6 +24,25 @@ async def generate_followup(
     await enforce_rate_limit("ai_generate", str(current_user.id), limit=30, window_seconds=3600)
     data = await FollowUpService(db).generate(current_user, payload)
     return success_response("Follow-up draft generated successfully.", data)
+
+
+@router.post("/scan", status_code=status.HTTP_200_OK)
+async def scan_my_collaborations(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await enforce_rate_limit("ai_generate", str(current_user.id), limit=30, window_seconds=3600)
+    summary = await run_daily_scan(db, force=True, user_id=current_user.id)
+    return success_response(
+        "AI scan completed.",
+        {
+            "scanned": summary.scanned,
+            "updated": summary.updated,
+            "drafts_created": summary.drafts_created,
+            "errors": summary.errors,
+            "duration_seconds": summary.duration_seconds,
+        },
+    )
 
 
 @router.get("", status_code=status.HTTP_200_OK)
@@ -67,6 +87,17 @@ async def edit_followup(
 ) -> dict:
     data = await FollowUpService(db).edit(current_user.id, followup_id, payload)
     return success_response("Follow-up updated successfully.", data)
+
+
+@router.post("/{followup_id}/regenerate", status_code=status.HTTP_200_OK)
+async def regenerate_followup(
+    followup_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await enforce_rate_limit("ai_generate", str(current_user.id), limit=30, window_seconds=3600)
+    data = await FollowUpService(db).regenerate(current_user, followup_id)
+    return success_response("Follow-up draft regenerated successfully.", data)
 
 
 @router.post("/{followup_id}/send-email", status_code=status.HTTP_200_OK)
