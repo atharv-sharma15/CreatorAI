@@ -1,8 +1,11 @@
+import base64
+import hashlib
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import bcrypt
 import jwt
+from cryptography.fernet import Fernet, InvalidToken
 
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -19,6 +22,23 @@ def verify_password(password: str, password_hash: str) -> bool:
         return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
     except ValueError:
         return False
+
+
+def _get_fernet() -> Fernet:
+    secret = get_settings().JWT_SECRET_KEY.encode("utf-8")
+    derived = base64.urlsafe_b64encode(hashlib.sha256(secret).digest())
+    return Fernet(derived)
+
+
+def encrypt_secret(plaintext: str) -> str:
+    return _get_fernet().encrypt(plaintext.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_secret(ciphertext: str) -> str:
+    try:
+        return _get_fernet().decrypt(ciphertext.encode("utf-8")).decode("utf-8")
+    except InvalidToken as exc:
+        raise AppError("INTERNAL_SERVER_ERROR", "Stored credential could not be decrypted.", status_code=500) from exc
 
 
 def create_access_token(user_id: UUID, email: str) -> tuple[str, int]:

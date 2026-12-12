@@ -58,6 +58,10 @@ class GoogleAuthRequest(BaseModel):
         return str(v).strip().lower()
 
 
+class GoogleHandoffRequest(BaseModel):
+    ticket: str = Field(..., min_length=16, max_length=128)
+
+
 class OTPRequest(BaseModel):
     email: EmailStr
     name: str | None = Field(default=None, min_length=2, max_length=100)
@@ -113,6 +117,28 @@ class ProfileUpdateRequest(BaseModel):
         if not UPI_RE.match(cleaned):
             raise ValueError("Enter a valid UPI ID (e.g. name@okaxis).")
         return cleaned
+
+
+class PersonalSMTPRequest(BaseModel):
+    smtp_host: str = Field(default="smtp.gmail.com", min_length=3, max_length=255)
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_user: EmailStr = Field(..., max_length=255)
+    smtp_password: str = Field(..., min_length=4, max_length=255)
+
+    @field_validator("smtp_host")
+    @classmethod
+    def clean_host(cls, v: str) -> str:
+        return v.strip().lower()
+
+    @field_validator("smtp_user")
+    @classmethod
+    def normalize_smtp_user(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
+    @field_validator("smtp_password")
+    @classmethod
+    def clean_password(cls, v: str) -> str:
+        return v.replace(" ", "").strip()
 
 
 class UserResponse(BaseModel):

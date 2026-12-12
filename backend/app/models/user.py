@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, String, Text, Uuid, func, text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, Uuid, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -37,6 +37,12 @@ class User(Base):
     )
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     upi_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    gmail_refresh_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    gmail_connected_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    custom_smtp_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    custom_smtp_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    custom_smtp_user: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    custom_smtp_password_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

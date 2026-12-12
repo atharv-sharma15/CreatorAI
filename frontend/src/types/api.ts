@@ -40,6 +40,9 @@ export interface User {
   is_active?: boolean;
   phone?: string | null;
   upi_id?: string | null;
+  email_sender_mode?: "gmail_oauth" | "personal_smtp" | "platform_reply_to";
+  connected_sender_email?: string | null;
+  gmail_oauth_available?: boolean;
   created_at?: string;
 }
 
@@ -53,9 +56,10 @@ export interface AuthPayload {
 
 export interface AuthProvidersConfig {
   google_enabled: boolean;
+  google_oauth_unified?: boolean;
   google_client_id: string | null;
   otp_required_on_google: boolean;
-  email_live_configured: boolean;
+  email_live_configured?: boolean;
   dev_mock_enabled: boolean;
 }
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Mail, MessageCircle } from "lucide-react";
@@ -42,6 +42,41 @@ export default function LoginPage() {
     setSession(auth.access_token, auth.user);
     router.replace("/dashboard");
   };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const ticket = params.get("oauth_ticket");
+    const oauthError = params.get("oauth_error");
+
+    if (oauthError) {
+      setServerError(
+        oauthError === "disabled"
+          ? "Your account has been disabled. Contact support for help."
+          : oauthError === "cancelled"
+          ? "Google sign-in was cancelled."
+          : "Could not complete Google sign-in. Please try again."
+      );
+      window.history.replaceState({}, "", "/login");
+      return;
+    }
+
+    if (ticket) {
+      window.history.replaceState({}, "", "/login");
+      api
+        .exchangeGoogleHandoff(ticket)
+        .then((res) => {
+          if ("otp_required" in res.data && res.data.otp_required) {
+            setOtpChallenge(res.data as OTPChallengeResponse);
+          } else {
+            finishLogin(res.data as AuthPayload);
+          }
+        })
+        .catch((err) => {
+          setServerError(err instanceof ApiError ? err.message : "Could not complete Google sign-in.");
+        });
+    }
+  }, []);
 
   const onPasswordSubmit = async (values: LoginFormValues) => {
     setServerError(null);

@@ -105,7 +105,16 @@ export function FollowUpCard({
     onSuccess: (res) => {
       setEditing(false);
       if (followup.channel === "EMAIL") {
-        setFeedback({ type: "success", text: "Email sent." });
+        const senderMode = "sender_mode" in res.data ? res.data.sender_mode : undefined;
+        const sentFrom = "sent_from" in res.data ? res.data.sent_from : undefined;
+        if (senderMode === "GMAIL_OAUTH" || senderMode === "PERSONAL_SMTP") {
+          setFeedback({ type: "success", text: `Email sent from ${sentFrom}.` });
+        } else {
+          setFeedback({
+            type: "success",
+            text: "Email sent. Any reply from the brand will go straight to your email.",
+          });
+        }
       } else {
         const mode = "delivery_mode" in res.data && res.data.delivery_mode ? res.data.delivery_mode : "API";
         setFeedback({

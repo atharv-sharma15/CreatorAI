@@ -26,6 +26,9 @@ class Settings(BaseSettings):
 
     # Google OAuth & OTP Auth
     GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    BACKEND_PUBLIC_URL: str = "http://localhost:8000"
+    FRONTEND_PUBLIC_URL: str = "http://localhost:3000"
     OTP_EXPIRY_SECONDS: int = 300
     OTP_MAX_ATTEMPTS: int = 5
     OTP_RESEND_COOLDOWN_SECONDS: int = 30

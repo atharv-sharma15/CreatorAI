@@ -310,17 +310,17 @@ class FollowUpService:
 
     async def send_email(
         self,
-        user_id: UUID,
+        user: User,
         followup_id: UUID,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        cache_key = f"idempotency:send_email:{user_id}:{followup_id}:{idempotency_key}" if idempotency_key else None
+        cache_key = f"idempotency:send_email:{user.id}:{followup_id}:{idempotency_key}" if idempotency_key else None
         if cache_key:
             cached = await cache_client.get_json(cache_key)
             if cached is not None:
                 return cached
 
-        followup = await self._get_owned_followup(user_id, followup_id)
+        followup = await self._get_owned_followup(user.id, followup_id)
         if followup.status == "SENT":
             raise AppError("FOLLOWUP_ALREADY_SENT", "Follow-up has already been sent.", status_code=409)
         if followup.status == "DISCARDED":
@@ -344,11 +344,13 @@ class FollowUpService:
         subject = followup.subject or f"Payment reminder: {collab.brand_name} collaboration"
 
         try:
-            provider_id = await self.email_client.send_email(
+            delivery = await self.email_client.send_email_for_creator(
+                creator=user,
                 to_email=collab.contact_email,
                 subject=subject,
                 body_text=body_text,
             )
+            provider_id = delivery.provider_message_id
         except EmailSendError as exc:
             followup.status = "FAILED"
             followup.error_message = str(exc)
@@ -356,7 +358,7 @@ class FollowUpService:
             await self.db.commit()
             raise AppError(
                 "EMAIL_SEND_FAILED",
-                "Email could not be sent. Please retry.",
+                str(exc) if "connected Gmail" in str(exc) else "Email could not be sent. Please retry.",
                 status_code=502,
             ) from exc
 
@@ -372,6 +374,8 @@ class FollowUpService:
             "id": str(followup.id),
             "status": "SENT",
             "channel": "EMAIL",
+            "sender_mode": delivery.sender_mode,
+            "sent_from": delivery.sent_from,
             "provider_message_id": provider_id,
             "sent_at": _iso_utc(now),
         }

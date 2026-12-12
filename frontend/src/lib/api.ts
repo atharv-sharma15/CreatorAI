@@ -24,7 +24,7 @@ import type {
 } from "@/types/api";
 import { generateIdempotencyKey } from "./utils";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 const TOKEN_KEY = "creatorpay_access_token";
 
 export class ApiError extends Error {
@@ -116,6 +116,13 @@ export const api = {
       skipAuth: true,
     }),
 
+  exchangeGoogleHandoff: (ticket: string) =>
+    request<OTPChallengeResponse | AuthPayload>("/auth/google/handoff", {
+      method: "POST",
+      body: JSON.stringify({ ticket }),
+      skipAuth: true,
+    }),
+
   requestOtp: (body: { email: string; name?: string; channel?: "EMAIL" | "WHATSAPP"; phone?: string }) =>
     request<OTPChallengeResponse>("/auth/otp/request", {
       method: "POST",
@@ -141,6 +148,19 @@ export const api = {
 
   updateProfile: (body: { name?: string; phone?: string | null; upi_id?: string | null }) =>
     request<User>("/auth/me", { method: "PUT", body: JSON.stringify(body) }),
+
+  getGmailConnectUrl: () => request<{ connect_url: string }>("/auth/gmail/connect-url"),
+
+  disconnectGmail: () => request<User>("/auth/gmail/disconnect", { method: "DELETE" }),
+
+  connectPersonalSmtp: (body: {
+    smtp_host: string;
+    smtp_port: number;
+    smtp_user: string;
+    smtp_password: string;
+  }) => request<User>("/auth/email-sender", { method: "PUT", body: JSON.stringify(body) }),
+
+  disconnectPersonalSmtp: () => request<User>("/auth/email-sender", { method: "DELETE" }),
 
   // Admin
   adminOverview: () => request<AdminOverview>("/admin/overview"),
@@ -307,7 +327,15 @@ export const api = {
     }),
 
   sendEmail: (id: string, idempotencyKey: string = generateIdempotencyKey()) =>
-    request<{ id: string; status: string; channel: string; provider_message_id: string; sent_at: string }>(
+    request<{
+      id: string;
+      status: string;
+      channel: string;
+      sender_mode?: "GMAIL_OAUTH" | "PERSONAL_SMTP" | "PLATFORM_REPLY_TO" | "MOCK";
+      sent_from?: string;
+      provider_message_id: string;
+      sent_at: string;
+    }>(
       `/followups/${id}/send-email`,
       {
         method: "POST",

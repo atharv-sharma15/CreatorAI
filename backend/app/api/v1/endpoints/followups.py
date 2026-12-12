@@ -108,7 +108,7 @@ async def send_email(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await enforce_rate_limit("send_followup", str(current_user.id), limit=60, window_seconds=3600)
-    data = await FollowUpService(db).send_email(current_user.id, followup_id, idempotency_key=idempotency_key)
+    data = await FollowUpService(db).send_email(current_user, followup_id, idempotency_key=idempotency_key)
     return success_response("Email sent successfully.", data)
 
 

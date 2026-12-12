@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -6,7 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.redis_client import cache_client
+from app.core.security import create_access_token, encrypt_secret, hash_password, verify_password
+from app.integrations.email_client import EmailClient, EmailSendError
+from app.integrations.gmail_client import GmailClient
 from app.integrations.google_auth import GoogleAuthVerifier, GoogleUserInfo
 from app.models.user import User
 from app.repositories.user_repo import UserRepository
@@ -16,6 +20,7 @@ from app.schemas.auth import (
     OTPRequest,
     OTPResendRequest,
     OTPVerifyRequest,
+    PersonalSMTPRequest,
     ProfileUpdateRequest,
     RegisterRequest,
 )
@@ -36,6 +41,21 @@ class AuthService:
 
     @staticmethod
     def _serialize_user(user: User, *, include_created_at: bool = False) -> dict[str, Any]:
+        if user.gmail_refresh_token_enc and user.gmail_connected_email:
+            email_sender_mode = "gmail_oauth"
+            connected_sender_email: str | None = user.gmail_connected_email
+        elif (
+            user.custom_smtp_host
+            and user.custom_smtp_port
+            and user.custom_smtp_user
+            and user.custom_smtp_password_enc
+        ):
+            email_sender_mode = "personal_smtp"
+            connected_sender_email = user.custom_smtp_user
+        else:
+            email_sender_mode = "platform_reply_to"
+            connected_sender_email = None
+
         payload: dict[str, Any] = {
             "id": str(user.id),
             "name": user.name,
@@ -47,6 +67,9 @@ class AuthService:
             "is_active": bool(user.is_active),
             "phone": user.phone,
             "upi_id": user.upi_id,
+            "email_sender_mode": email_sender_mode,
+            "connected_sender_email": connected_sender_email,
+            "gmail_oauth_available": GmailClient.is_oauth_configured(),
         }
         if include_created_at:
             payload["created_at"] = user.created_at.isoformat().replace("+00:00", "Z")
@@ -248,6 +271,147 @@ class AuthService:
         updates = payload.model_dump(exclude_unset=True)
         for field_name, value in updates.items():
             setattr(user, field_name, value)
+        user.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(user)
+        return self._serialize_user(user, include_created_at=True)
+
+    async def start_google_oauth_login(self) -> str:
+        state = secrets.token_urlsafe(32)
+        await cache_client.set(f"google_login_state:{state}", "1", ex=600)
+        return GmailClient.build_google_login_url(state=state)
+
+    async def complete_google_oauth_login(self, *, state: str, code: str) -> str:
+        valid = await cache_client.get(f"google_login_state:{state}")
+        if not valid:
+            raise AppError("INVALID_INPUT", "Google sign-in session expired. Please try again.", status_code=400)
+        await cache_client.delete(f"google_login_state:{state}")
+
+        g_info, refresh_token = await GmailClient.exchange_login_code(code)
+        settings = get_settings()
+
+        user = await self.user_repo.get_by_google_sub(g_info.sub)
+        if user is None:
+            user = await self.user_repo.get_by_email(g_info.email)
+
+        should_be_admin = g_info.email.lower() in settings.admin_email_set
+        if user is None:
+            user = await self.user_repo.create(
+                name=g_info.name,
+                email=g_info.email,
+                password_hash=None,
+                auth_provider="google",
+                google_sub=g_info.sub,
+                avatar_url=g_info.avatar_url,
+                email_verified=not settings.OTP_REQUIRED_ON_GOOGLE_LOGIN,
+                is_admin=should_be_admin,
+            )
+        else:
+            self._ensure_active(user)
+            user.google_sub = user.google_sub or g_info.sub
+            user.avatar_url = g_info.avatar_url or user.avatar_url
+            if should_be_admin and not user.is_admin:
+                user.is_admin = True
+            if user.auth_provider == "local" and user.password_hash is None:
+                user.auth_provider = "google"
+
+        # Auto-connect creator's Gmail in the same single login step!
+        if refresh_token:
+            user.gmail_refresh_token_enc = encrypt_secret(refresh_token)
+            user.gmail_connected_email = g_info.email
+        user.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(user)
+
+        if settings.OTP_REQUIRED_ON_GOOGLE_LOGIN:
+            payload = await self.otp_service.create_challenge(
+                user_id=str(user.id),
+                email=user.email,
+                purpose="GOOGLE_LOGIN",
+                channel="EMAIL",
+            )
+            payload["user_preview"] = {
+                "name": user.name,
+                "email": user.email,
+                "avatar_url": user.avatar_url,
+            }
+        else:
+            payload = self._issue_session(user)
+            payload["otp_required"] = False
+
+        ticket = secrets.token_urlsafe(32)
+        await cache_client.set_json(f"google_oauth_handoff:{ticket}", payload, ex=180)
+        return ticket
+
+    async def exchange_google_handoff(self, ticket: str) -> dict[str, Any]:
+        key = f"google_oauth_handoff:{ticket}"
+        payload = await cache_client.get_json(key)
+        if payload is None:
+            raise AppError(
+                "INVALID_INPUT",
+                "Sign-in session expired or already used. Please sign in again.",
+                status_code=400,
+            )
+        await cache_client.delete(key)
+        return payload
+
+    async def start_gmail_connect(self, user: User) -> dict[str, str]:
+        state = secrets.token_urlsafe(32)
+        await cache_client.set(f"gmail_oauth_state:{state}", str(user.id), ex=600)
+        url = GmailClient.build_connect_url(state=state, login_hint=user.email)
+        return {"connect_url": url}
+
+    async def complete_gmail_connect(self, *, state: str, code: str) -> User:
+        user_id_str = await cache_client.get(f"gmail_oauth_state:{state}")
+        if not user_id_str:
+            raise AppError("INVALID_INPUT", "Gmail connection session expired. Please try again.", status_code=400)
+        await cache_client.delete(f"gmail_oauth_state:{state}")
+
+        user = await self.user_repo.get_by_id(UUID(user_id_str))
+        if user is None:
+            raise AppError("USER_NOT_FOUND", "User not found.", status_code=404)
+
+        refresh_token, connected_email = await GmailClient.exchange_code(code)
+        user.gmail_refresh_token_enc = encrypt_secret(refresh_token)
+        user.gmail_connected_email = connected_email
+        user.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(user)
+        return user
+
+    async def disconnect_gmail(self, user: User) -> dict[str, Any]:
+        user.gmail_refresh_token_enc = None
+        user.gmail_connected_email = None
+        user.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(user)
+        return self._serialize_user(user, include_created_at=True)
+
+    async def connect_personal_smtp(self, user: User, payload: PersonalSMTPRequest) -> dict[str, Any]:
+        try:
+            await EmailClient.verify_smtp_credentials(
+                host=payload.smtp_host,
+                port=payload.smtp_port,
+                username=payload.smtp_user,
+                password=payload.smtp_password,
+            )
+        except EmailSendError as exc:
+            raise AppError("EMAIL_SEND_FAILED", str(exc), status_code=422) from exc
+
+        user.custom_smtp_host = payload.smtp_host
+        user.custom_smtp_port = payload.smtp_port
+        user.custom_smtp_user = payload.smtp_user
+        user.custom_smtp_password_enc = encrypt_secret(payload.smtp_password)
+        user.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+        await self.db.refresh(user)
+        return self._serialize_user(user, include_created_at=True)
+
+    async def disconnect_personal_smtp(self, user: User) -> dict[str, Any]:
+        user.custom_smtp_host = None
+        user.custom_smtp_port = None
+        user.custom_smtp_user = None
+        user.custom_smtp_password_enc = None
         user.updated_at = datetime.now(timezone.utc)
         await self.db.commit()
         await self.db.refresh(user)
